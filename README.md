@@ -4,7 +4,8 @@ Notes, pictures and a firmware patch for an old Taranis X9D Plus (board `X9D_MAI
 STM32F205 is replaced by an STM32F405VGT6 so the radio can run EdgeTX 2.12 and later, and the S.Port receive
 path is rebuilt for CRSF above 400k.
 
-Notes for an agent that maintains the firmware: [AGENTS.md](AGENTS.md).
+For whoever maintains the firmware, human or agent: [AGENTS.md](AGENTS.md) has the build, the checks for a new
+EdgeTX version, the update order on the radio and the automatic builds.
 
 **Status, 2026-12-04.** The radio is reassembled and starts EdgeTX 2.12.6. The S.Port mod works on the bench:
 CRSF at 1.87M with an ELRS module at F1000, no bad packets. Everything still marked "bench" below is not
@@ -71,18 +72,24 @@ options to the X9D+ 2014 branch of `radio/src/targets/taranis/CMakeLists.txt`:
 - `X9DP_F4_LCD_SLOW`: LCD SPI at 10.5 MHz instead of 21 MHz (stock F2: 15 MHz). A fallback in case the display
   shows garbage. Not needed on this radio: the bootloader screen is clean at 21 MHz (owner's observation).
 
-Build (same image and script as the official CI):
+Build (same container and build script as the official CI; needs git, python3 and Docker):
 
 ```bash
-git clone --depth 1 --branch v2.12.6 --recurse-submodules --shallow-submodules https://github.com/EdgeTX/edgetx.git
-cd edgetx && git apply ../firmware/x9dp-f4-2.12.6.patch
-docker run --rm --platform linux/amd64 -v "$PWD":/src -w /src \
-  -e FLAVOR=x9dp -e EXTRA_OPTIONS="-DX9DP_F4=ON" -e GITHUB_REF=refs/tags/v2.12.6 \
-  ghcr.io/edgetx/edgetx-dev:2.12 ./tools/build-gh.sh
+tools/build.sh v2.12.6
 ```
 
+The script clones the tag, checks that the source still has everything this build relies on
+([tools/check-source.py](tools/check-source.py)), applies the patch, builds both variants and checks the
+resulting images ([tools/check-image.py](tools/check-image.py)). The commands behind it, the meaning of every
+check, what to look at in a new EdgeTX version and the order of an update on the radio (firmware, bootloader,
+SD card, scripts) are in [AGENTS.md](AGENTS.md).
+
+A [scheduled workflow](.github/workflows/watch-edgetx.yml) looks for new EdgeTX releases once a day, runs the
+same script and opens an issue with the result; a build that passes its checks is attached to a pre-release.
+Such a build has not been on the radio: only the files in [firmware/](firmware/) have.
+
 Prebuilt files are in [firmware/](firmware/), checksums in `SHA256SUMS`. Each `.bin` contains the bootloader
-and is written whole.
+and is written whole. Rebuilding the same tag gives the same file except for the build time string (6 bytes).
 
 Flashing:
 

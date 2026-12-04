@@ -1,0 +1,116 @@
+name: Watch EdgeTX releases
+
+# Once a day: look at the newest EdgeTX release (and the newest release candidate), and for a tag this repository
+# has not seen yet run tools/build.sh. The result is one issue assigned to the repository owner (that is the
+# notification) and, when the build passed its checks, a pre-release with the files.
+# A tag counts as seen when firmware/ holds a build of it, a release edgetx-<tag>-f405 exists, or an issue with
+# the label edgetx-watch is titled "EdgeTX <tag>: ...". Details: AGENTS.md, "Automatic builds".
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "EdgeTX tag to build, e.g. v2.12.7 (empty: do what the schedule does)"
+        required: false
+        default: ""
+      publish:
+        description: "Create the issue and, on success, the pre-release (off: files stay a workflow artifact)"
+        type: boolean
+        default: true
+
+env:
+  WATCH_RELEASE_CANDIDATES: "true" # also build vX.Y.Z-rcN tags newer than the latest release, as an early warning
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      actions: write
+    outputs:
+      tags: ${{ steps.pick.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ]; then
+            [[ "$INPUT_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad tag"; exit 1; }
+            echo "tags=[\"$INPUT_TAG\"]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # GitHub switches scheduled workflows off after 60 days without repository activity;
+          # enabling the workflow again through the API is the usual way to restart that clock.
+          gh workflow enable watch-edgetx.yml --repo "$GITHUB_REPOSITORY" || true
+
+          latest="$(gh api repos/EdgeTX/edgetx/releases/latest --jq .tag_name)"
+          candidates="$latest"
+          if [ "$WATCH_RELEASE_CANDIDATES" = true ]; then
+            rc="$(gh api 'repos/EdgeTX/edgetx/releases?per_page=30' \
+              --jq '[.[] | select(.prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-rc[0-9]+$")))][0].tag_name // empty')"
+            lv="${latest#v}"; rv="${rc#v}"; rv="${rv%-rc*}"
+            if [ -n "$rc" ] && [ "$rv" != "$lv" ] && [ "$(printf '%s\n%s\n' "$lv" "$rv" | sort -V | tail -1)" = "$rv" ]; then
+              candidates="$candidates $rc"
+            fi
+          fi
+          seen="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --label edgetx-watch --limit 500 --json title --jq '.[].title' || true)"
+          todo=()
+          for tag in $candidates; do
+            if ls firmware/x9dp-f405-"${tag#v}"-*.bin >/dev/null 2>&1; then echo "$tag: already in firmware/"; continue; fi
+            if gh release view "edgetx-$tag-f405" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$tag: release exists"; continue; fi
+            if grep -qF "EdgeTX $tag:" <<<"$seen"; then echo "$tag: issue exists"; continue; fi
+            echo "$tag: new"
+            todo+=("\"$tag\"")
+          done
+          (IFS=,; echo "tags=[${todo[*]:-}]" >> "$GITHUB_OUTPUT")
+
+  build:
+    needs: pick
+    if: needs.pick.outputs.tags != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.pick.outputs.tags) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        id: build
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          set +e
+          tools/build.sh "$TAG" out
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: x9dp-f405-${{ matrix.tag }}
+          path: out/
+      - name: Report
+        if: github.event_name == 'schedule' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tag }}
+          RC: ${{ steps.build.outputs.rc }}
+        run: tools/ci-publish.sh "$TAG" "$RC" out
+      - name: Result
+        env:
+          RC: ${{ steps.build.outputs.rc }}
+        run: exit "$RC"
