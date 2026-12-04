@@ -438,6 +438,10 @@ What changed for this build, compared with 2.12.6 **[measured]** unless tagged o
   `PERI2_FREQUENCY 84000000`; compile flags are the same set as for 2.12.6 plus `-DX9DP_F4`; the image is
   516752 bytes, flash 504.63 KB of 1024, CCM 42.05 KB of 64, SRAM 19.64 KB of 112; the bootloader banner reads
   `EdgeTX Bootloader - v3.0.0-rc1`, the id string `edgetx-x9d+-3.0.0`.
+- The files are in the pre-release
+  [`edgetx-v3.0.0-rc1-f405`](https://github.com/petrochen/taranis-x9d-plus-f405/releases/tag/edgetx-v3.0.0-rc1-f405),
+  built by the workflow on a GitHub runner. They differ from the local build only in the digits of the build
+  time string (4 and 5 bytes), same container digest.
 - Negative test: the same build with the JSON change left out stops at the `#error` in `hal.h`.
 - `tools/build-gh.sh` writes its output to `OUTDIR`, which defaults to the directory it is started from, so
   the file still lands in the source root. The build tree moved to `build/ci-firmware/`.
