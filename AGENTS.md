@@ -352,8 +352,9 @@ the owner.
    - anything else: an issue that says which stage failed, with the check output and the end of the log. No
      files are published.
    - Either way the issue contains the output of `tools/check-source.py` and `tools/upstream-diff.sh`, and it
-     is assigned to the repository owner. The assignment is the notification: GitHub sends it by e-mail and to
-     the mobile app according to the owner's notification settings **[docs]**.
+     is assigned to the repository owner. The assignment is the notification. On 2026-12-04 the first run put
+     a notification with reason `assign` into the owner's GitHub inbox **[measured]**; whether it also arrives
+     by e-mail or in the mobile app depends on the owner's notification settings **[docs]**.
 4. All files of the run, including logs and the `.elf`, are kept as a workflow artifact for 90 days.
 
 Working with it:
@@ -410,16 +411,19 @@ Seen in `v3.0.0-rc1` on 2026-12-04 with the tools in this repository, nothing po
   maps to `-DPCB=X9D+`.
 - `firmware/x9dp-f4-2.12.6.patch` does not apply: the lines around the edited place changed (`STATUS_LEDS` is
   gone, `PCBREV` now defaults to `2014`).
-- `check-source.py`: 18 of 19 pass, `f4-bus-freq` fails. `targets/taranis/hal.h` lost about 2100 lines; pins
-  and settings are now generated at build time from `radio/src/boards/hw_defs/<flavour>.json` (there is an
-  `x9d+.json`) into `hal_settings.h` and other files. Where `CPU_FREQ` and the bus frequencies come from for
-  an F4 build of the `x9d+` flavour has to be read before anything is built: if they are tied to the flavour
-  and not to the CPU type, the description needs an F4 variant.
+- `check-source.py`: 17 of 19 pass, two fail.
+  - `f4-bus-freq`: `targets/taranis/hal.h` lost about 2100 lines; pins and settings are now generated at build
+    time from `radio/src/boards/hw_defs/<flavour>.json` (there is an `x9d+.json`) into `hal_settings.h` and
+    other files. Where `CPU_FREQ` and the bus frequencies come from for an F4 build of the `x9d+` flavour has
+    to be read before anything is built: if they are tied to the flavour and not to the CPU type, the
+    description needs an F4 variant.
+  - `build-script`: `tools/build-gh.sh` now writes its output to `${OUTDIR}/<flavour>-<sha>.bin` instead of
+    the source root, so `tools/build.sh` has to pass `OUTDIR` or look there.
 - The build container is `ghcr.io/edgetx/edgetx-dev:latest`.
 - `tools/upstream-diff.sh` reports 135 changed files in the paths this build depends on, including the USB,
   serial and CRSF code.
 
-So 3.0 is a porting job, not a rebuild.
+So 3.0 is a porting job, not a rebuild. The watcher opened issue #1 for it on 2026-12-04.
 
 ## Open items (2026-12-04)
 
