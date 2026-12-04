@@ -1,0 +1,73 @@
+diff --git a/radio/src/boards/hw_defs/x9d+.json b/radio/src/boards/hw_defs/x9d+.json
+index a3bdf58..608a136 100644
+--- a/radio/src/boards/hw_defs/x9d+.json
++++ b/radio/src/boards/hw_defs/x9d+.json
+@@ -375,13 +375,13 @@
+     "bluetooth": "optional",
+     "has_ext_module_support": true,
+     "sport_max_baudrate": 400000,
+-    "cpu": "STM32F205xE",
+-    "cpu_type": "STM32F2"
++    "cpu": "STM32F407xG",
++    "cpu_type": "STM32F4"
+   },
+   "timers": {
+-    "cpu_freq": 120000000,
+-    "peri1_frequency": 30000000,
+-    "peri2_frequency": 60000000,
++    "cpu_freq": 168000000,
++    "peri1_frequency": 42000000,
++    "peri2_frequency": 84000000,
+     "timer_mult_apb1": 2,
+     "timer_mult_apb2": 2,
+     "ms_timer": "TIM14",
+diff --git a/radio/src/targets/taranis/CMakeLists.txt b/radio/src/targets/taranis/CMakeLists.txt
+index d0f720e..5e572f0 100644
+--- a/radio/src/targets/taranis/CMakeLists.txt
++++ b/radio/src/targets/taranis/CMakeLists.txt
+@@ -71,7 +71,18 @@ elseif(PCB STREQUAL X9D+)
+   else()
+     set(DEFAULT_INTERNAL_MODULE XJT_PXX1 CACHE STRING "Default internal module")
+     set(FLAVOUR x9d+)
+-    set(CPU_TYPE_FULL STM32F205xE)
++    # X9D+ 2014 board with the STM32F205 replaced by STM32F405VG (1M flash, IDCODE 0x413).
++    # boards/hw_defs/x9d+.json carries the F4 bus frequencies in this tree, so an F2 build is refused.
++    option(X9DP_F4 "X9D+ 2014 with STM32F405VG fitted instead of STM32F205" OFF)
++    option(X9DP_F4_LCD_SLOW "X9D+ F4: LCD SPI at 10.5 MHz instead of 21 MHz" OFF)
++    if(NOT X9DP_F4)
++      message(FATAL_ERROR "This tree is patched for an X9D+ with an STM32F405: configure with -DX9DP_F4=ON")
++    endif()
++    set(CPU_TYPE_FULL STM32F407xG)
++    add_definitions(-DX9DP_F4)
++    if(X9DP_F4_LCD_SLOW)
++      add_definitions(-DX9DP_F4_LCD_SLOW)
++    endif()
+     set(AUX_SERIAL ON)
+     set(MODULE_SIZE_STD YES)
+   endif()
+diff --git a/radio/src/targets/taranis/hal.h b/radio/src/targets/taranis/hal.h
+index d60d412..a0ecdda 100644
+--- a/radio/src/targets/taranis/hal.h
++++ b/radio/src/targets/taranis/hal.h
+@@ -23,6 +23,11 @@
+ 
+ #include "hal_settings.h"
+ 
++#if defined(X9DP_F4) && (CPU_FREQ != 168000000 || PERI1_FREQUENCY != 42000000 || PERI2_FREQUENCY != 84000000)
++  // generated from boards/hw_defs/x9d+.json; must match targets/common/arm/stm32/f4/system_clock.c
++  #error "X9D+ F4 build: bus frequencies from hw_defs/x9d+.json do not match the 168 MHz F4 clock"
++#endif
++
+ #define TELEMETRY_EXTI_PRIO             0 // required for soft serial
+ 
+ // Keys
+@@ -682,6 +687,9 @@
+ #endif
+ #if defined(SSD1309_LCD)
+   #define LCD_SPI_PRESCALER             SPI_CR1_BR_1
++#elif defined(X9DP_F4_LCD_SLOW)
++  // X9D+ 2014 with F405: APB1 is 42 MHz, /4 gives 10.5 MHz (stock F2: 30 MHz / 2 = 15 MHz)
++  #define LCD_SPI_PRESCALER             SPI_CR1_BR_0
+ #else
+   #define LCD_SPI_PRESCALER             0
+ #endif

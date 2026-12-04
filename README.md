@@ -72,6 +72,11 @@ options to the X9D+ 2014 branch of `radio/src/targets/taranis/CMakeLists.txt`:
 - `X9DP_F4_LCD_SLOW`: LCD SPI at 10.5 MHz instead of 21 MHz (stock F2: 15 MHz). A fallback in case the display
   shows garbage. Not needed on this radio: the bootloader screen is clean at 21 MHz (owner's observation).
 
+EdgeTX 3.0 moved the pins and bus frequencies of a radio into a generated hardware description, so 3.0 needs
+its own patch ([firmware/x9dp-f4-3.0.0-rc1.patch](firmware/x9dp-f4-3.0.0-rc1.patch), 3 files): the same two
+options, the F4 bus frequencies in `radio/src/boards/hw_defs/x9d+.json`, and a compile-time check that they
+match the 168 MHz clock. A 3.0.0-rc1 build exists and passes the file checks; it has not run on the radio.
+
 Build (same container and build script as the official CI; needs git, python3 and Docker):
 
 ```bash

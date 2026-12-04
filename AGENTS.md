@@ -19,7 +19,7 @@ Contents: [hardware](#the-hardware-you-are-building-for), [repository](#what-is-
 [breaking changes](#breaking-changes-to-look-for), [update order](#update-order-on-the-radio),
 [automatic builds](#automatic-builds), [rules](#flashing-rules),
 [decided](#things-already-decided-do-not-reopen-without-a-reason), [build log](#build-log),
-[EdgeTX 3.0](#known-ahead-edgetx-30), [open items](#open-items-2026-12-04).
+[EdgeTX 3.0](#edgetx-30), [open items](#open-items-2026-12-04).
 
 ## The hardware you are building for
 
@@ -46,7 +46,7 @@ Contents: [hardware](#the-hardware-you-are-building-for), [repository](#what-is-
 | `firmware/x9dp-f4-<version>.patch`          | the patch for that EdgeTX version; `tools/build.sh` uses the newest one that applies                 |
 | `firmware/x9dp-f405-<version>-<commit>.bin` | builds that ran on the radio; `-lcdslow` is the display fallback; checksums in `firmware/SHA256SUMS` |
 | `tools/build.sh`                            | one command: clone a tag, check it, patch it, build both variants, check the images                  |
-| `tools/check-source.py`                     | 19 checks of an EdgeTX tree for everything this build relies on                                      |
+| `tools/check-source.py`                     | 19 checks of an EdgeTX tree (21 for 3.0) for everything this build relies on                         |
 | `tools/check-image.py`                      | checks of a built `.bin`, the same tests the bootloader and the firmware apply                       |
 | `tools/upstream-diff.sh`                    | what upstream changed since the last ported tag in the files that matter here                        |
 | `tools/ci-publish.sh`                       | turns a build result into a pre-release and an issue (used by the workflow)                          |
@@ -87,7 +87,21 @@ Values read back from the running chip over SWD on the bare board **[measured]**
 `RCC_CFGR = 0x940A`, `FLASH_ACR = 0x705`, FPU enabled, `VTOR = 0x08008000`, no faults, 168.0 MHz by the cycle
 counter.
 
-That the patch is this small is a property of 2.12, not a promise. Check it for every new version.
+That the patch is this small is a property of 2.12, not a promise. Check it for every new version. EdgeTX 3.0
+already needs a third change.
+
+`firmware/x9dp-f4-3.0.0-rc1.patch` touches three files:
+
+1. `radio/src/targets/taranis/CMakeLists.txt`: same place, `CPU_TYPE_FULL STM32F407xG` and `-DX9DP_F4`. The
+   option `X9DP_F4` is now mandatory: configuring without it stops with an error, because of point 2.
+2. `radio/src/boards/hw_defs/x9d+.json`: in 3.0 the pins and settings of a radio are generated from this file
+   at build time (`radio/util/hw_defs/`, `hal_settings.h`). Its `timers` section becomes `CPU_FREQ`,
+   `PERI1_FREQUENCY` and `PERI2_FREQUENCY`, and upstream has the F2 values there (120/30/60 MHz). The patch
+   sets 168/42/84 MHz and the CPU fields (`STM32F407xG`, `STM32F4`). The file is edited in place, so a build
+   of this tree for a stock F2 radio would get wrong values: hence the mandatory option.
+3. `radio/src/targets/taranis/hal.h`: the `-lcdslow` prescaler as before, and an `#error` if an `X9DP_F4`
+   build sees bus frequencies other than 168/42/84 MHz. If upstream ever moves these values again, the build
+   stops instead of producing a radio whose UARTs and timers run 40% off.
 
 ## Building
 
@@ -175,27 +189,29 @@ Reference values for 2.12.6 **[measured]**: 516160 bytes; flash 504.05 KB of 102
 
 What `tools/check-source.py` checks. FAIL stops `tools/build.sh`, WARN does not.
 
-| Check              | Level | What it protects                                                                                                        |
-| ------------------ | ----- | ----------------------------------------------------------------------------------------------------------------------- |
-| `target-x9dp-2014` | FAIL  | `PCB=X9D+` without `PCBREV` still exists with `FLAVOUR x9d+` and `CPU_TYPE_FULL STM32F205xE`: the place the patch edits |
-| `flavour-mapping`  | FAIL  | `FLAVOR=x9dp` still means `-DPCB=X9D+`                                                                                  |
-| `build-script`     | FAIL  | `build-gh.sh` still takes `EXTRA_OPTIONS` and names its output `<flavour>-<sha>.bin`                                    |
-| `build-image`      | FAIL  | the build container can be read from upstream's workflow                                                                |
-| `hse-12mhz`        | FAIL  | the taranis family is built for a 12 MHz oscillator, which is what this board has                                       |
-| `f4-pll`           | FAIL  | the F4 PLL constants give 168 MHz from 12 MHz                                                                           |
-| `f4-bus-freq`      | FAIL  | `CPU_FREQ` and the APB frequencies in `hal.h` match that clock; every baud rate and timer is derived from them          |
-| `cpu-f407xg`       | FAIL  | `STM32F407xG` still means F4, 1M flash, linker layout `stm32f40x`                                                       |
-| `f4-common`        | FAIL  | Cortex-M4 flags and the F407 vector table                                                                               |
-| `linker-layout`    | FAIL  | CCM at `0x10000000`, bootloader `0x8000`                                                                                |
-| `board-layout`     | FAIL  | `FLASHSIZE`, `BOOTLOADER_SIZE`, `FIRMWARE_ADDRESS`                                                                      |
-| `mcu-id-check`     | FAIL  | the firmware accepts device ID `0x413`                                                                                  |
-| `fw-start-check`   | FAIL  | the bootloader accepts a firmware whose stack is in CCM; `check-image.py` applies the same rule                         |
-| `bl-flash-check`   | WARN  | which file "Flash bootloader" accepts (documented under [Update order](#update-order-on-the-radio))                     |
-| `bl-skip`          | WARN  | the bootloader never overwrites itself when it writes firmware                                                          |
-| `bl-keys`          | WARN  | the key combination that enters the bootloader                                                                          |
-| `lcd-prescaler`    | WARN  | the place the `-lcdslow` hunk edits                                                                                     |
-| `crsf-baud-limit`  | WARN  | the CRSF baud table and its F4 limit; the owner's model uses 1.87M                                                      |
-| `sample-mode`      | WARN  | "Sample Mode" still exists on the HARDWARE page (mentioned in the README)                                               |
+| Check              | Level | What it protects                                                                                                                                          |
+| ------------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `target-x9dp-2014` | FAIL  | `PCB=X9D+` without `PCBREV` still exists with `FLAVOUR x9d+` and `CPU_TYPE_FULL STM32F205xE`: the place the patch edits                                   |
+| `flavour-mapping`  | FAIL  | `FLAVOR=x9dp` still means `-DPCB=X9D+`                                                                                                                    |
+| `build-script`     | FAIL  | `build-gh.sh` still takes `EXTRA_OPTIONS` and leaves `<flavour>-<sha>.bin` in the source root                                                             |
+| `build-image`      | FAIL  | the build container can be read from upstream's workflow                                                                                                  |
+| `hse-12mhz`        | FAIL  | the taranis family is built for a 12 MHz oscillator, which is what this board has                                                                         |
+| `f4-pll`           | FAIL  | the F4 PLL constants give 168 MHz from 12 MHz                                                                                                             |
+| `f4-bus-freq`      | FAIL  | 2.12: `CPU_FREQ` and the APB frequencies in `hal.h` match that clock. 3.0: `hw_defs/x9d+.json` has the stock F2 values the patch replaces, or the F4 ones |
+| `hw-desc-hookup`   | FAIL  | 3.0 only: the description file is chosen by flavour and `hal_settings.h` is generated from it                                                             |
+| `hw-desc-timers`   | FAIL  | 3.0 only: the template turns the `timers` section into `CPU_FREQ` and the other defines                                                                   |
+| `cpu-f407xg`       | FAIL  | `STM32F407xG` still means F4, 1M flash, linker layout `stm32f40x`                                                                                         |
+| `f4-common`        | FAIL  | Cortex-M4 flags and the F407 vector table                                                                                                                 |
+| `linker-layout`    | FAIL  | CCM at `0x10000000`, bootloader `0x8000`                                                                                                                  |
+| `board-layout`     | FAIL  | `FLASHSIZE`, `BOOTLOADER_SIZE`, `FIRMWARE_ADDRESS`                                                                                                        |
+| `mcu-id-check`     | FAIL  | the firmware accepts device ID `0x413`                                                                                                                    |
+| `fw-start-check`   | FAIL  | the bootloader accepts a firmware whose stack is in CCM; `check-image.py` applies the same rule                                                           |
+| `bl-flash-check`   | WARN  | which file "Flash bootloader" accepts (documented under [Update order](#update-order-on-the-radio))                                                       |
+| `bl-skip`          | WARN  | the bootloader never overwrites itself when it writes firmware                                                                                            |
+| `bl-keys`          | WARN  | the key combination that enters the bootloader                                                                                                            |
+| `lcd-prescaler`    | WARN  | the place the `-lcdslow` hunk edits                                                                                                                       |
+| `crsf-baud-limit`  | WARN  | the CRSF baud table and its F4 limit; the owner's model uses 1.87M                                                                                        |
+| `sample-mode`      | WARN  | "Sample Mode" still exists on the HARDWARE page (mentioned in the README)                                                                                 |
 
 What `tools/check-image.py` checks: size; bootloader and firmware vector tables in the right address ranges;
 the `BOOT` marker and the `x9d+-` flavour string in the first 1024 bytes; firmware stack in CCM (an F2 build
@@ -399,31 +415,61 @@ radio or decided to skip the version.
 
 Add a row for every version that was built, whether or not it was flashed.
 
-| EdgeTX | Commit    | Built      | Patch                  | Container                        | On the radio                                                                                                                                                         |
-| ------ | --------- | ---------- | ---------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2.12.6 | `d218bfe` | 2026-12-04 | `x9dp-f4-2.12.6.patch` | `ghcr.io/edgetx/edgetx-dev:2.12` | Flashed over SWD 2026-12-04. Works: bootloader screen, bootloader USB storage, normal start, ELRS Lua, CRSF 1.87M F1000. Not tested: see open items. SD pack 2.12.3. |
+| EdgeTX    | Commit    | Built      | Patch                     | Container                          | On the radio                                                                                                                                                         |
+| --------- | --------- | ---------- | ------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.12.6    | `d218bfe` | 2026-12-04 | `x9dp-f4-2.12.6.patch`    | `ghcr.io/edgetx/edgetx-dev:2.12`   | Flashed over SWD 2026-12-04. Works: bootloader screen, bootloader USB storage, normal start, ELRS Lua, CRSF 1.87M F1000. Not tested: see open items. SD pack 2.12.3. |
+| 3.0.0-rc1 | `d6bffc8` | 2026-12-04 | `x9dp-f4-3.0.0-rc1.patch` | `ghcr.io/edgetx/edgetx-dev:latest` | Never flashed. Built and passed the file checks only; release candidate.                                                                                             |
 
-## Known ahead: EdgeTX 3.0
+## EdgeTX 3.0
 
-Seen in `v3.0.0-rc1` on 2026-12-04 with the tools in this repository, nothing ported or built **[measured]**:
+Ported to `v3.0.0-rc1` on 2026-12-04: it builds and passes the file checks. **Nothing of 3.0 has run on the
+radio.** Upstream's own note for this release says F2 radios must not use it; this radio can only because of
+the F405.
 
-- The X9D+ 2014 target is still there (`FLAVOUR x9d+`, `CPU_TYPE_FULL STM32F205xE`), and `FLAVOR=x9dp` still
-  maps to `-DPCB=X9D+`.
-- `firmware/x9dp-f4-2.12.6.patch` does not apply: the lines around the edited place changed (`STATUS_LEDS` is
-  gone, `PCBREV` now defaults to `2014`).
-- `check-source.py`: 17 of 19 pass, two fail.
-  - `f4-bus-freq`: `targets/taranis/hal.h` lost about 2100 lines; pins and settings are now generated at build
-    time from `radio/src/boards/hw_defs/<flavour>.json` (there is an `x9d+.json`) into `hal_settings.h` and
-    other files. Where `CPU_FREQ` and the bus frequencies come from for an F4 build of the `x9d+` flavour has
-    to be read before anything is built: if they are tied to the flavour and not to the CPU type, the
-    description needs an F4 variant.
-  - `build-script`: `tools/build-gh.sh` now writes its output to `${OUTDIR}/<flavour>-<sha>.bin` instead of
-    the source root, so `tools/build.sh` has to pass `OUTDIR` or look there.
-- The build container is `ghcr.io/edgetx/edgetx-dev:latest`.
+What changed for this build, compared with 2.12.6 **[measured]** unless tagged otherwise:
+
+- The X9D+ 2014 target is still there (`FLAVOUR x9d+`, `CPU_TYPE_FULL STM32F205xE`, `PCBREV` now defaults to
+  `2014`), and `FLAVOR=x9dp` still maps to `-DPCB=X9D+`.
+- `targets/taranis/hal.h` lost about 2100 lines. Pins, timers and settings are generated at build time from
+  `radio/src/boards/hw_defs/x9d+.json` by `radio/util/hw_defs/` into `hal_settings.h` and other files. That
+  JSON holds the F2 bus frequencies, so the 2.12 patch alone would give an F4 running at 168 MHz with every
+  timer and UART computed for 120 MHz. See [What the patch does](#what-the-patch-does) for the 3.0 patch.
+- Checked on the build: the generated `hal_settings.h` has `CPU_FREQ 168000000`, `PERI1_FREQUENCY 42000000`,
+  `PERI2_FREQUENCY 84000000`; compile flags are the same set as for 2.12.6 plus `-DX9DP_F4`; the image is
+  516752 bytes, flash 504.63 KB of 1024, CCM 42.05 KB of 64, SRAM 19.64 KB of 112; the bootloader banner reads
+  `EdgeTX Bootloader - v3.0.0-rc1`, the id string `edgetx-x9d+-3.0.0`.
+- Negative test: the same build with the JSON change left out stops at the `#error` in `hal.h`.
+- `tools/build-gh.sh` writes its output to `OUTDIR`, which defaults to the directory it is started from, so
+  the file still lands in the source root. The build tree moved to `build/ci-firmware/`.
+- The build container is `ghcr.io/edgetx/edgetx-dev:latest`, a moving tag: a later rebuild may use a different
+  compiler. `build-info.txt` records the image digest.
+- CPU-dependent code: preprocessor conditions on `STM32F2`, `STM32F4`, `STM32F205`, `STM32F407` in `radio/src`
+  outside `thirdparty` and other radios' targets, compared line by line with 2.12.6 (49 lines against 46).
+  Gone: the bus frequency block in `hal.h`, now in the JSON. New: three in `stm32_spi_h5.cpp`, which is
+  compiled for `CPU_TYPE STM32H5` only and is absent from this build's `compile_commands.json`; one each in
+  `abnormal_reboot.cpp` and `flash_driver.cpp`, both inside `BOOTLOADER_DFU` code, an option only the Horus
+  family defines. Nothing new distinguishes F2 from F4 in code this build compiles. The ADC sample time in the
+  JSON is the same value as in 2.12.6 (`LL_ADC_SAMPLINGTIME_28CYCLES`).
+- The USB strings are now generated from the JSON (`FrSky`, `Taranis`); whether the bootloader still
+  enumerates as "FrSky Taranis Bootloader" is **[not verified]**.
 - `tools/upstream-diff.sh` reports 135 changed files in the paths this build depends on, including the USB,
-  serial and CRSF code.
+  serial and CRSF code. They were not read one by one.
 
-So 3.0 is a porting job, not a rebuild. The watcher opened issue #1 for it on 2026-12-04.
+For the owner, from the upstream release notes **[docs]**:
+
+- 3.0 is mostly a colour-radio release. For a B&W radio: Min, Max and Subtrim of outputs can use a GVar or
+  another source (long press ENTER), RSSI/RQly on the free 4th line of the telemetry screen, PAGE keys move
+  the cursor when editing a name, a confirmation before deleting an input or mix line, optional key lock,
+  automatic clock drift compensation, a fix for an X9D+ crash in Master/SBUS trainer mode.
+- **Reversed inputs now reverse their trim too.** A trim set on older firmware for an input reversed by a
+  negative weight or an inverted curve acts in the opposite direction after the update. Every model has to be
+  checked on the bench.
+- Trims no longer wake the backlight as a key press does.
+- Going back from 3.0 to 2.12 without restoring the card copy is not advised.
+- There is no SD card pack release for 3.0 yet, only the nightly `latest` pre-release of `edgetx-sdcard`.
+
+Before 3.0 goes on the radio: finish the open items below on 2.12.6 first, so there is a known-good state to
+compare with; wait for the 3.0.0 release and its SD card pack unless the owner wants to test a candidate.
 
 ## Open items (2026-12-04)
 

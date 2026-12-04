@@ -66,7 +66,7 @@ for p in $CANDIDATES; do
   echo "does not apply: $(basename "$p")"
 done
 if [ -z "$USED" ]; then
-  echo "No patch applies to $REF. Redo the two hunks by hand (AGENTS.md, 'What the patch does') and save the"
+  echo "No patch applies to $REF. Redo the patch by hand (AGENTS.md, 'What the patch does') and save the"
   echo "result as firmware/x9dp-f4-${REF#v}.patch (git -C $SRC diff > ...)."
   exit 3
 fi
@@ -92,8 +92,9 @@ build() { # <variant> <cmake options>
     exit 4
   fi
   cp "$SRC"/x9dp-*.bin "$dst"
-  if [ "$variant" = main ] && [ -f "$SRC/build/arm-none-eabi/firmware.elf" ]; then
-    cp "$SRC/build/arm-none-eabi/firmware.elf" "$OUT/$NAME.elf"
+  if [ "$variant" = main ]; then # build/arm-none-eabi in 2.12, build/ci-firmware/arm-none-eabi in 3.0
+    elf="$(find "$SRC/build" -name firmware.elf -path '*arm-none-eabi*' 2>/dev/null | head -1)"
+    if [ -n "$elf" ]; then cp "$elf" "$OUT/$NAME.elf"; fi
   fi
   grep -E '^ +(Flash|CCRAM|SRAM1):' "$log" || true
 }
