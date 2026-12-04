@@ -369,8 +369,8 @@ the owner.
      files are published.
    - Either way the issue contains the output of `tools/check-source.py` and `tools/upstream-diff.sh`, and it
      is assigned to the repository owner. The assignment is the notification. On 2026-12-04 the first run put
-     a notification with reason `assign` into the owner's GitHub inbox **[measured]**; whether it also arrives
-     by e-mail or in the mobile app depends on the owner's notification settings **[docs]**.
+     a notification with reason `assign` into the owner's GitHub inbox, and both the issue and the failed run
+     arrived by e-mail **[measured]**; the mobile app depends on the owner's notification settings **[docs]**.
 4. All files of the run, including logs and the `.elf`, are kept as a workflow artifact for 90 days.
 
 Working with it:
