@@ -1,0 +1,37 @@
+diff --git a/radio/src/targets/taranis/CMakeLists.txt b/radio/src/targets/taranis/CMakeLists.txt
+index 7aa962c..0440125 100644
+--- a/radio/src/targets/taranis/CMakeLists.txt
++++ b/radio/src/targets/taranis/CMakeLists.txt
+@@ -76,7 +76,17 @@ elseif(PCB STREQUAL X9D+)
+   else()
+     set(DEFAULT_INTERNAL_MODULE XJT_PXX1 CACHE STRING "Default internal module")
+     set(FLAVOUR x9d+)
+-    set(CPU_TYPE_FULL STM32F205xE)
++    # X9D+ 2014 board with the STM32F205 replaced by STM32F405VG (1M flash, IDCODE 0x413)
++    option(X9DP_F4 "X9D+ 2014 with STM32F405VG fitted instead of STM32F205" OFF)
++    option(X9DP_F4_LCD_SLOW "X9D+ F4: LCD SPI at 10.5 MHz instead of 21 MHz" OFF)
++    if(X9DP_F4)
++      set(CPU_TYPE_FULL STM32F407xG)
++      if(X9DP_F4_LCD_SLOW)
++        add_definitions(-DX9DP_F4_LCD_SLOW)
++      endif()
++    else()
++      set(CPU_TYPE_FULL STM32F205xE)
++    endif()
+     set(AUX_SERIAL ON)
+     set(STATUS_LEDS NO)
+     set(MODULE_SIZE_STD YES)
+diff --git a/radio/src/targets/taranis/hal.h b/radio/src/targets/taranis/hal.h
+index 363e07b..4de3828 100644
+--- a/radio/src/targets/taranis/hal.h
++++ b/radio/src/targets/taranis/hal.h
+@@ -2712,6 +2712,9 @@
+ #endif
+ #if defined(SSD1309_LCD)
+   #define LCD_SPI_PRESCALER             SPI_CR1_BR_1
++#elif defined(X9DP_F4_LCD_SLOW)
++  // X9D+ 2014 with F405: APB1 is 42 MHz, /4 gives 10.5 MHz (stock F2: 30 MHz / 2 = 15 MHz)
++  #define LCD_SPI_PRESCALER             SPI_CR1_BR_0
+ #else
+   #define LCD_SPI_PRESCALER             0
+ #endif
